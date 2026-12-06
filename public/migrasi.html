@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pindah Data dari Google Sheet</title>
+<style>body{font-family:system-ui,sans-serif;max-width:640px;margin:32px auto;padding:0 16px;color:#1e293b}label{display:block;margin:16px 0 4px;font-weight:600}
+input{font-size:16px}button{margin-top:20px;padding:10px 18px;font-size:16px;background:#0f766e;color:#fff;border:0;border-radius:8px}pre{background:#f1f5f9;padding:12px;white-space:pre-wrap;border-radius:8px}
+.peringatan{background:#fef3c7;padding:10px;border-radius:8px}</style></head>
+<body>
+<h2>Pindah Data dari Google Sheet</h2>
+<p class="peringatan">Semua data di database baru akan <b>diganti</b> dengan isi file ini. Aman diulang (misalnya uji coba dulu, lalu sekali lagi di hari pindah).</p>
+<label>1. File Excel aplikasi Keuangan (Google Sheet → File → Download → .xlsx)</label><input type="file" id="fKeu" accept=".xlsx">
+<label>2. File Excel Aplikasi Jamaah (opsional)</label><input type="file" id="fJam" accept=".xlsx">
+<label>3. Kunci pindah data (isi variabel MIGRASI_KUNCI di Railway)</label><input type="password" id="kunci">
+<div><button id="btn">Mulai pindah data</button></div>
+<pre id="hasil"></pre>
+<script>
+const b64 = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(f); });
+document.getElementById('btn').onclick = async () => {
+  const h = document.getElementById('hasil'), fk = document.getElementById('fKeu').files[0], fj = document.getElementById('fJam').files[0];
+  if (!fk) { h.textContent = 'Pilih file Excel aplikasi Keuangan dulu.'; return; }
+  h.textContent = 'Sedang memindahkan data, tunggu...';
+  try {
+    const r = await fetch('/migrasi', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kunci: document.getElementById('kunci').value, keuangan: await b64(fk), jamaah: fj ? await b64(fj) : '' }) });
+    const j = await r.json();
+    h.textContent = j.ok ? j.laporan : 'GAGAL: ' + j.error;
+  } catch (e) { h.textContent = 'GAGAL: ' + e.message; }
+};
+</script>
+</body></html>
