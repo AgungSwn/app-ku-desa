@@ -8,6 +8,7 @@ const path = require('path');
 const crypto = require('crypto');
 const express = require('express');
 const { API, setupAwal } = require('./app');
+const { infoUrl } = require('./db');
 
 const app = express();
 app.disable('x-powered-by');
@@ -39,7 +40,8 @@ app.use(['/api', '/migrasi'], async (req, res, next) => {
   try { await pastikanDb(); next(); }
   catch (e) {
     console.error('Gagal menyiapkan database:', e);
-    res.status(503).json({ ok: false, error: 'Database belum bisa dihubungi. Periksa DATABASE_URL, lalu coba lagi sebentar.' });
+    res.status(503).json({ ok: false, error: 'Database belum bisa dihubungi. Periksa DATABASE_URL, lalu coba lagi sebentar.\n' +
+      'Detail: ' + ((e && (e.message || e.code)) || String(e)) + '\nAlamat yang dipakai: ' + infoUrl() });
   }
 });
 
@@ -75,6 +77,20 @@ app.post('/api/:fn', express.json({ limit: '4mb' }), async (req, res) => {
 });
 
 app.get('/health', (req, res) => res.send('ok'));
+
+// Cek sambungan database (tanpa membuka data apa pun). Buka di browser: /cek-db
+app.get('/cek-db', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const hasil = { alamat: infoUrl() };
+  try {
+    const r = await require('./db').q('SELECT version() AS v, now() AS w');
+    hasil.sambung = 'OK: ' + String(r[0].v).split(' ').slice(0, 2).join(' ');
+    try { await pastikanDb(); hasil.tabel = 'OK'; } catch (e) { hasil.tabel = 'GAGAL: ' + e.message; }
+  } catch (e) {
+    hasil.sambung = 'GAGAL: ' + (e.message || e.code || String(e));
+  }
+  res.json(hasil);
+});
 
 // Di Vercel baris ini diabaikan (public/ dilayani CDN); dipakai saat dijalankan di komputer sendiri.
 app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html', maxAge: 0 }));

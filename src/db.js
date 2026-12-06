@@ -5,14 +5,41 @@ const { AsyncLocalStorage } = require('async_hooks');
 types.setTypeParser(1082, v => v);          // DATE -> 'yyyy-mm-dd'
 types.setTypeParser(20, v => Number(v));    // BIGINT -> number (rupiah aman < 2^53)
 
-const url = process.env.DATABASE_URL || '';
+/**
+ * Bersihkan DATABASE_URL: bisa saja tersalin dengan spasi, tanda kutip, atau awalan "psql '...'"
+ * dari dashboard Neon. Ambil hanya bagian postgresql://... saja.
+ */
+function bersihkanUrl(mentah) {
+  const s = String(mentah || '').trim();
+  const m = s.match(/postgres(?:ql)?:\/\/[^\s'"]+/i);
+  return m ? m[0] : s;
+}
+const url = bersihkanUrl(process.env.DATABASE_URL);
 if (!url) console.error('DATABASE_URL belum diisi. Isi dengan connection string dari Neon.');
-// Neon (dan database online lain) wajib SSL. Database lokal (localhost) tidak.
+
+// Neon memberi "?sslmode=require&channel_binding=require". Parameter itu khusus psql/libpq,
+// jadi dibuang dari URL. Keamanan tetap terjaga: koneksi selalu SSL dengan sertifikat yang diperiksa.
+let connStr = url;
+try {
+  const u = new URL(url);
+  u.searchParams.delete('channel_binding');
+  // SSL diatur di bawah (lebih jelas daripada lewat sslmode di URL)
+  u.searchParams.delete('sslmode');
+  connStr = u.toString();
+} catch (e) { /* URL tidak valid: biarkan, error akan terlihat saat menyambung */ }
+
 const lokal = /@(localhost|127\.0\.0\.1)[:/]/.test(url);
-const ssl = lokal || /sslmode=/.test(url) ? undefined : { rejectUnauthorized: true };
-const pool = new Pool({ connectionString: url, ssl, max: 3, idleTimeoutMillis: 10000, connectionTimeoutMillis: 20000 });
+const ssl = lokal ? undefined : { rejectUnauthorized: true };
+const pool = new Pool({ connectionString: connStr, ssl, max: 3, idleTimeoutMillis: 10000, connectionTimeoutMillis: 20000 });
 // Neon menutup koneksi yang menganggur; jangan sampai server mati karenanya.
 pool.on('error', e => console.warn('Koneksi database terputus (akan dibuka ulang otomatis):', e.message));
+
+/** Info aman untuk diagnosa (tanpa password). */
+function infoUrl() {
+  if (!url) return 'DATABASE_URL KOSONG / tidak terbaca';
+  try { const u = new URL(url); return u.protocol + '//' + decodeURIComponent(u.username) + ':***@' + u.host + u.pathname; }
+  catch (e) { return 'DATABASE_URL tidak berbentuk alamat yang benar (awalnya: "' + url.slice(0, 12) + '...")'; }
+}
 const als = new AsyncLocalStorage();
 
 /** Jalankan query. Di dalam tx() otomatis memakai koneksi transaksi yang sama. */
@@ -56,4 +83,4 @@ async function insertBanyak(tabel, kolom, rows, akhiran) {
   }
 }
 
-module.exports = { pool, q, tx, insertBanyak };
+module.exports = { pool, q, tx, insertBanyak, infoUrl };
