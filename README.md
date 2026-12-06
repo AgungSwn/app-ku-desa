@@ -7,7 +7,8 @@ Username & password lama tetap bisa dipakai (cara enkripsinya sama).
 ## Isi folder
 | File | Fungsi |
 |---|---|
-| `db/schema.sql` | Struktur tabel PostgreSQL (1 tabel = 1 sheet lama) |
+| `src/schema.js` | Struktur tabel PostgreSQL (1 tabel = 1 sheet lama) |
+| `vercel.json` | Pengaturan Vercel (server di Singapura) |
 | `src/app.js` | Semua logika aplikasi (salinan `code.gs` yang diubah ke PostgreSQL) |
 | `src/server.js` | Server web. Tampilan memanggil `/api/<namaFungsi>` (pengganti `google.script.run`) |
 | `public/index.html` | Tampilan aplikasi (dari `aplikasi.html`, dibuat dengan `scripts/buat-tampilan.js`) |
@@ -15,42 +16,41 @@ Username & password lama tetap bisa dipakai (cara enkripsinya sama).
 | `public/migrasi.html` | Halaman untuk pindah data dari file Excel Google Sheet |
 | `scripts/migrasi.js` | Pindah data lewat komputer (alternatif halaman migrasi) |
 
-## Pasang gratis: Render (aplikasi) + Neon (database)
-Database gratis Render terhapus setelah 30 hari, jadi databasenya pakai **Neon** (gratis, tidak kedaluwarsa).
+## Pasang gratis: Vercel (aplikasi) + Neon (database) — tanpa kartu kredit
 
 **A. Database di Neon**
-1. Daftar di https://neon.com (bisa pakai akun Google/GitHub).
-2. Buat project baru, pilih region **Singapore** (AWS ap-southeast-1) supaya dekat.
-3. Di halaman project klik **Connect**, salin *connection string* (diawali `postgresql://…` dan ada `sslmode=require`).
-   Simpan baik-baik, ini kunci database Anda.
+1. Daftar di https://neon.com, buat project, pilih region **Singapore** (AWS ap-southeast-1).
+2. Klik **Connect**, nyalakan pilihan **Connection pooling**, lalu salin connection string-nya
+   (alamatnya mengandung `-pooler` dan diakhiri `sslmode=require`).
 
 **B. Kode di GitHub**
-1. Buat repository baru, pilih **Private**, klik **uploading an existing file**.
-2. Seret SEMUA isi folder hasil ekstrak zip (folder `db`, `public`, `scripts`, `src` dan file-file lainnya) → **Commit changes**.
+1. Repository **Private**, klik **Add file → Upload files**.
+2. Seret SEMUA isi folder hasil ekstrak zip (folder `public`, `scripts`, `src` dan file-file lainnya) → **Commit changes**.
 
-**C. Aplikasi di Render**
-1. Daftar di https://render.com dengan akun GitHub.
-2. **New → Blueprint** → pilih repository tadi (Render membaca file `render.yaml`).
-   (Atau **New → Web Service**: Build `npm ci --omit=dev`, Start `npm start`, Instance **Free**.)
-3. Saat diminta mengisi variabel:
-   - `DATABASE_URL` = connection string dari Neon
+**C. Aplikasi di Vercel**
+1. Buka https://vercel.com → **Sign Up** → **Continue with GitHub** (paket **Hobby**, gratis, tanpa kartu).
+2. **Add New… → Project** → pada repository Anda klik **Import**.
+   Kalau repository tidak muncul, klik "Adjust GitHub App Permissions" dan izinkan repository itu.
+3. Biarkan pengaturan build apa adanya. Buka **Environment Variables**, tambah:
+   - `DATABASE_URL` = connection string dari Neon (yang `-pooler`)
    - `MIGRASI_KUNCI` = kata sandi bebas, minimal 8 huruf (hanya untuk pindah data)
-4. Tunggu sampai status **Live**. Alamat aplikasi: `https://keuangan-desa-xxxx.onrender.com`.
-   Tabel database dibuat otomatis saat aplikasi pertama kali jalan.
+4. Klik **Deploy**. Setelah selesai, alamat aplikasinya seperti `https://app-ku-desa.vercel.app`.
+   Tabel database dibuat otomatis saat aplikasi pertama kali dibuka.
 
 **Perlu diketahui (paket gratis):**
-- Kalau 15 menit tidak ada yang membuka, aplikasi "tidur". Pembukaan berikutnya menunggu **± 1 menit**, setelah itu normal lagi.
+- Pembukaan pertama setelah lama sepi kadang lambat beberapa detik karena database Neon gratis bangun dulu.
+- Unggahan di halaman pindah data maksimal ± 3 MB (batas Vercel).
 - Neon gratis: penyimpanan 0,5 GB — cukup untuk bertahun-tahun data transaksi desa.
-- Data aman tersimpan di Neon; aplikasi tidur tidak menghapus data.
+- Setiap kali isi GitHub diubah, Vercel memasang versi baru secara otomatis.
 
 ## Pindah data dari Google Sheet
 1. Buka Google Sheet aplikasi Keuangan → **File → Download → Microsoft Excel (.xlsx)**.
 2. (Opsional) Lakukan hal sama untuk spreadsheet **Aplikasi Jamaah**.
-3. Buka `https://<alamat-aplikasi>.onrender.com/migrasi.html`, pilih file, isi kunci, tekan **Mulai**.
+3. Buka `https://<alamat-aplikasi>.vercel.app/migrasi.html`, pilih file, isi kunci, tekan **Mulai**.
 4. Cocokkan "Saldo per pos" di laporan dengan Beranda aplikasi lama.
 5. Isi ulang menu **Akun → Pengaturan** (nama Kyai, KU, kota, daftar KU penyetor) — bagian ini
    dulu tersimpan di Script Properties sehingga tidak ikut file Excel.
-6. Setelah yakin, **hapus variabel `MIGRASI_KUNCI`** di Render (menu Environment) supaya halaman migrasi mati.
+6. Setelah yakin, **hapus variabel `MIGRASI_KUNCI`** di Vercel (Settings → Environment Variables), lalu **Deployments → Redeploy**, supaya halaman migrasi mati.
 
 Pindah data boleh diulang: setiap kali dijalankan, isi database diganti dengan isi file.
 Saran: uji coba dulu, lalu pada hari pindah hentikan input di aplikasi lama, download ulang, pindah sekali lagi.

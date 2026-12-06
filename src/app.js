@@ -121,7 +121,7 @@ const PERAN = ['admin', 'bendahara', 'pengurus', 'mumi'];
 const POS_MUMI = 'Kas Muda-Mudi'; // dikelola akun peran "mumi" (Ketua Muda-Mudi Desa)
 
 const crypto = require('crypto');
-const { q, tx } = require('./db');
+const { q, tx, insertBanyak } = require('./db');
 
 const TZ = 'Asia/Jakarta';
 
@@ -349,8 +349,7 @@ function urutTurun_(a, b) {
  * =================================================================== */
 
 async function setupAwal() {
-  const fs = require('fs'), path = require('path');
-  await q(fs.readFileSync(path.join(__dirname, '..', 'db', 'schema.sql'), 'utf8'));
+  await q(require('./schema'));
   return tx(async () => {
     if (!(await q('SELECT 1 FROM kelompok LIMIT 1')).length) for (const k of KELOMPOK_AWAL) await q('INSERT INTO kelompok (nama) VALUES ($1)', [k]);
     for (const p of POS_AWAL) await q('INSERT INTO pos (nama, golongan) VALUES ($1,$2) ON CONFLICT DO NOTHING', p);
@@ -486,7 +485,7 @@ async function simpanJamaahDariTabel_(v) {
   if (!data.length) throw new Error('Sheet Jamaah kosong.');
   await tx(async () => {
     await q('DELETE FROM jamaah');
-    for (const r of data) await q('INSERT INTO jamaah (id, nama, panggilan, kelompok, kategori, gender, klasifikasi) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO NOTHING', r);
+    await insertBanyak('jamaah', ['id', 'nama', 'panggilan', 'kelompok', 'kategori', 'gender', 'klasifikasi'], data, 'ON CONFLICT (id) DO NOTHING');
   });
   cacheDel_('JAMAAH_LIST2'); cacheDel_('KU_AUTO');
   return data.length;

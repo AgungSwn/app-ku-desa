@@ -9,7 +9,7 @@ input{font-size:16px}button{margin-top:20px;padding:10px 18px;font-size:16px;bac
 <p class="peringatan">Semua data di database baru akan <b>diganti</b> dengan isi file ini. Aman diulang (misalnya uji coba dulu, lalu sekali lagi di hari pindah).</p>
 <label>1. File Excel aplikasi Keuangan (Google Sheet → File → Download → .xlsx)</label><input type="file" id="fKeu" accept=".xlsx">
 <label>2. File Excel Aplikasi Jamaah (opsional)</label><input type="file" id="fJam" accept=".xlsx">
-<label>3. Kunci pindah data (isi variabel MIGRASI_KUNCI di Render)</label><input type="password" id="kunci">
+<label>3. Kunci pindah data (isi variabel MIGRASI_KUNCI di Vercel)</label><input type="password" id="kunci">
 <div><button id="btn">Mulai pindah data</button></div>
 <pre id="hasil"></pre>
 <script>
@@ -17,6 +17,7 @@ const b64 = f => new Promise((ok, no) => { const r = new FileReader(); r.onload 
 document.getElementById('btn').onclick = async () => {
   const h = document.getElementById('hasil'), fk = document.getElementById('fKeu').files[0], fj = document.getElementById('fJam').files[0];
   if (!fk) { h.textContent = 'Pilih file Excel aplikasi Keuangan dulu.'; return; }
+  if (fk.size + (fj ? fj.size : 0) > 3.2 * 1024 * 1024) { h.textContent = 'File terlalu besar untuk Vercel (maks ± 3 MB berdua). Hapus sheet yang tidak perlu (selain Transaksi, Pos, Kategori, Kelompok, Target, SetoranJamaah, Pengguna, BuktiSetor, Log) lalu download ulang, atau unggah file jamaah terpisah.'; return; }
   h.textContent = 'Sedang memindahkan data, tunggu...';
   try {
     const r = await fetch('/migrasi', { method: 'POST', headers: { 'Content-Type': 'application/json' },

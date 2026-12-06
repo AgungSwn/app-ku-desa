@@ -11,7 +11,7 @@
  * misalnya H-1 lalu sekali lagi pada hari pindah).
  */
 const ExcelJS = require('exceljs');
-const { pool, q, tx } = require('../src/db');
+const { pool, q, tx, insertBanyak } = require('../src/db');
 const { setupAwal, simpanJamaahDariTabel_ } = require('../src/app');
 
 
@@ -56,10 +56,10 @@ function waktu(v) {
 function bacaSheet(wb, nama, wajib) {
   const ws = wb.getWorksheet(nama);
   if (!ws) { if (wajib) throw new Error('Sheet "' + nama + '" tidak ada di file.'); return null; }
-  const rows = [];
+  const rows = [], nKolom = Math.max(ws.columnCount, 16);
   ws.eachRow({ includeEmpty: false }, row => {
     const r = [];
-    for (let i = 1; i <= Math.max(ws.columnCount, 16); i++) r.push(nilai(row.getCell(i).value));
+    for (let i = 1; i <= nKolom; i++) r.push(nilai(row.getCell(i).value));
     rows.push(r);
   });
   const h = (rows.shift() || []).map(x => String(x || '').trim());
@@ -82,57 +82,48 @@ async function migrasi(keu, jamaah) {
   });
 
   const hitung = {};
+  // Siapkan semua baris dulu (cek dobel di sini), lalu simpan sekaligus.
+  const unik = (rows, kunci) => { const ada = {}, out = []; rows.forEach(r => { const k = kunci(r); if (ada[k]) return; ada[k] = 1; out.push(r); }); return out; };
+  const GOL = ['Titipan Daerah/Pusat', 'Dana Desa', 'Kas Khusus', 'Kas Kelompok'];
+  const kel = unik(S.Kelompok.rows.filter(r => teks(r[0])).map(r => [teks(r[0]), bool(r[1])]), r => r[0]);
+  const pos = unik(S.Pos.rows.filter(r => teks(r[0])).map(r => [teks(r[0]), GOL.indexOf(teks(r[1])) >= 0 ? teks(r[1]) : 'Dana Desa', bool(r[2])]), r => r[0]);
+  const kat = unik(S.Kategori.rows.filter(r => teks(r[0])).map(r => [teks(r[0]), teks(r[1]) === 'Keluar' ? 'Keluar' : 'Masuk', teks(r[2]), bool(r[3]), bool(r[4]), bool(r[5])]), r => r[0]);
+  const tgt = S.Target ? S.Target.rows.filter(r => teks(r[0])).map(r => [teks(r[0]), teks(r[1]), teks(r[2]), angka(r[3]), bulan(r[4]), bulan(r[5])]) : [];
+  const trx = [], idAda = {};
+  let lewat = 0, dobel = 0;
+  for (const r of S.Transaksi.rows) {
+    const id = teks(r[0]); if (!id) continue;
+    const t = tgl(r[1]);
+    if (!t) { lewat++; console.warn('  Lewati transaksi tanpa tanggal valid:', id); continue; }
+    if (idAda[id]) { dobel++; console.warn('  ID transaksi dobel, baris kedua dilewati:', id); continue; }
+    idAda[id] = 1;
+    trx.push([id, t, teks(r[2]) === 'Keluar' ? 'Keluar' : 'Masuk', teks(r[3]), teks(r[4]), teks(r[5]), teks(r[6]), Math.abs(angka(r[7])), teks(r[8]), waktu(r[9]) || new Date().toISOString(), teks(r[10])]);
+  }
+  hitung.transaksiDilewati = lewat; hitung.transaksiDobel = dobel;
+  const sj = S.SetoranJamaah ? S.SetoranJamaah.rows.filter(r => teks(r[2])).map(r =>
+    [bulan(r[0]) || teks(r[0]), tgl(r[1]) || (bulan(r[0]) + '-01'), teks(r[2]), teks(r[3]), teks(r[4]), teks(r[5]), angka(r[6]), teks(r[7]), waktu(r[8]) || new Date().toISOString()]) : [];
+  const usr = unik(S.Pengguna.rows.filter(r => teks(r[0])).map(r => {
+    const peran = teks(r[2]).toLowerCase();
+    return [teks(r[0]).toLowerCase(), teks(r[1]), ['admin', 'bendahara', 'pengurus', 'mumi'].indexOf(peran) >= 0 ? peran : 'pengurus', teks(r[3]), teks(r[4]), teks(r[5]), bool(r[6])];
+  }), r => r[0]);
+  const bsMap = {};
+  if (S.BuktiSetor) S.BuktiSetor.rows.forEach(r => {
+    const b = bulan(r[0]) || teks(r[0]); if (!b || !teks(r[1])) return;
+    bsMap[b + '|' + teks(r[1])] = [b, teks(r[1]), tgl(r[2]) || teks(r[2]), jamStr(r[3]), teks(r[4]), teks(r[5]), teks(r[6]), angka(r[7]), angka(r[8]), angka(r[9]), teks(r[10]), teks(r[11]), waktu(r[12]) || new Date().toISOString(), teks(r[13]) || 'Draft'];
+  });
+  const lg = S.Log ? S.Log.rows.filter(r => teks(r[2])).map(r => [waktu(r[0]) || new Date().toISOString(), teks(r[1]), teks(r[2]), teks(r[3])]) : [];
+
   await tx(async () => {
     await q('TRUNCATE kelompok, pos, kategori, target, transaksi, setoran_jamaah, bukti_setor, pengguna, log, sesi RESTART IDENTITY');
-
-    for (const r of S.Kelompok.rows) if (teks(r[0])) await q('INSERT INTO kelompok (nama, aktif) VALUES ($1,$2) ON CONFLICT DO NOTHING', [teks(r[0]), bool(r[1])]);
-    const GOL = ['Titipan Daerah/Pusat', 'Dana Desa', 'Kas Khusus', 'Kas Kelompok'];
-    for (const r of S.Pos.rows) if (teks(r[0])) await q('INSERT INTO pos (nama, golongan, aktif) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [teks(r[0]), GOL.indexOf(teks(r[1])) >= 0 ? teks(r[1]) : 'Dana Desa', bool(r[2])]);
-    for (const r of S.Kategori.rows) if (teks(r[0])) await q('INSERT INTO kategori (nama, jenis, pos, form_setoran, aktif, per_jamaah) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING',
-      [teks(r[0]), teks(r[1]) === 'Keluar' ? 'Keluar' : 'Masuk', teks(r[2]), bool(r[3]), bool(r[4]), bool(r[5])]);
-    if (S.Target) for (const r of S.Target.rows) if (teks(r[0])) await q('INSERT INTO target (program, kategori, kelompok, target, mulai, selesai) VALUES ($1,$2,$3,$4,$5,$6)',
-      [teks(r[0]), teks(r[1]), teks(r[2]), angka(r[3]), bulan(r[4]), bulan(r[5])]);
-
-    let lewat = 0, dobel = 0;
-    for (const r of S.Transaksi.rows) {
-      const id = teks(r[0]); if (!id) continue;
-      const t = tgl(r[1]);
-      if (!t) { lewat++; console.warn('  Lewati transaksi tanpa tanggal valid:', id); continue; }
-      const res = await q(`INSERT INTO transaksi (id, tanggal, jenis, pos, kategori, kelompok, keterangan, jumlah, dicatat_oleh, waktu_input, diubah)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, COALESCE($10::timestamptz, now()), $11) ON CONFLICT (id) DO NOTHING RETURNING id`,
-        [id, t, teks(r[2]) === 'Keluar' ? 'Keluar' : 'Masuk', teks(r[3]), teks(r[4]), teks(r[5]), teks(r[6]), Math.abs(angka(r[7])), teks(r[8]), waktu(r[9]), teks(r[10])]);
-      if (!res.length) { dobel++; console.warn('  ID transaksi dobel, baris kedua dilewati:', id); }
-    }
-    hitung.transaksiDilewati = lewat; hitung.transaksiDobel = dobel;
-
-    if (S.SetoranJamaah) for (const r of S.SetoranJamaah.rows) {
-      if (!teks(r[2])) continue;
-      await q(`INSERT INTO setoran_jamaah (bulan, tanggal, id_jamaah, nama, kelompok, uraian, jumlah, dicatat_oleh, waktu)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8, COALESCE($9::timestamptz, now()))`,
-        [bulan(r[0]) || teks(r[0]), tgl(r[1]) || (bulan(r[0]) + '-01'), teks(r[2]), teks(r[3]), teks(r[4]), teks(r[5]), angka(r[6]), teks(r[7]), waktu(r[8])]);
-    }
-
-    for (const r of S.Pengguna.rows) {
-      if (!teks(r[0])) continue;
-      const peran = teks(r[2]).toLowerCase();
-      await q('INSERT INTO pengguna (username, nama, peran, kelompok, password_hash, salt, aktif) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING',
-        [teks(r[0]).toLowerCase(), teks(r[1]), ['admin', 'bendahara', 'pengurus', 'mumi'].indexOf(peran) >= 0 ? peran : 'pengurus', teks(r[3]), teks(r[4]), teks(r[5]), bool(r[6])]);
-    }
-
-    if (S.BuktiSetor) for (const r of S.BuktiSetor.rows) {
-      const b = bulan(r[0]) || teks(r[0]); if (!b || !teks(r[1])) continue;
-      await q(`INSERT INTO bukti_setor (bulan, kelompok, tanggal_setor, jam, disetor_oleh, diterima_oleh, tempat, total_daerah, total_desa, total, keterangan, dicatat_oleh, waktu, status)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, COALESCE($13::timestamptz, now()), $14)
-        ON CONFLICT (bulan, kelompok) DO UPDATE SET tanggal_setor=EXCLUDED.tanggal_setor, jam=EXCLUDED.jam, disetor_oleh=EXCLUDED.disetor_oleh, diterima_oleh=EXCLUDED.diterima_oleh,
-          tempat=EXCLUDED.tempat, total_daerah=EXCLUDED.total_daerah, total_desa=EXCLUDED.total_desa, total=EXCLUDED.total, keterangan=EXCLUDED.keterangan,
-          dicatat_oleh=EXCLUDED.dicatat_oleh, waktu=EXCLUDED.waktu, status=EXCLUDED.status`,
-        [b, teks(r[1]), tgl(r[2]) || teks(r[2]), jamStr(r[3]), teks(r[4]), teks(r[5]), teks(r[6]), angka(r[7]), angka(r[8]), angka(r[9]), teks(r[10]), teks(r[11]), waktu(r[12]), teks(r[13]) || 'Draft']);
-    }
-
-    if (S.Log) for (const r of S.Log.rows) {
-      if (!teks(r[2])) continue;
-      await q('INSERT INTO log (waktu, username, aksi, detail) VALUES (COALESCE($1::timestamptz, now()),$2,$3,$4)', [waktu(r[0]), teks(r[1]), teks(r[2]), teks(r[3])]);
-    }
+    await insertBanyak('kelompok', ['nama', 'aktif'], kel);
+    await insertBanyak('pos', ['nama', 'golongan', 'aktif'], pos);
+    await insertBanyak('kategori', ['nama', 'jenis', 'pos', 'form_setoran', 'aktif', 'per_jamaah'], kat);
+    await insertBanyak('target', ['program', 'kategori', 'kelompok', 'target', 'mulai', 'selesai'], tgt);
+    await insertBanyak('transaksi', ['id', 'tanggal', 'jenis', 'pos', 'kategori', 'kelompok', 'keterangan', 'jumlah', 'dicatat_oleh', 'waktu_input', 'diubah'], trx);
+    await insertBanyak('setoran_jamaah', ['bulan', 'tanggal', 'id_jamaah', 'nama', 'kelompok', 'uraian', 'jumlah', 'dicatat_oleh', 'waktu'], sj);
+    await insertBanyak('pengguna', ['username', 'nama', 'peran', 'kelompok', 'password_hash', 'salt', 'aktif'], usr);
+    await insertBanyak('bukti_setor', ['bulan', 'kelompok', 'tanggal_setor', 'jam', 'disetor_oleh', 'diterima_oleh', 'tempat', 'total_daerah', 'total_desa', 'total', 'keterangan', 'dicatat_oleh', 'waktu', 'status'], Object.values(bsMap));
+    await insertBanyak('log', ['waktu', 'username', 'aksi', 'detail'], lg);
   });
 
   if (jamaah) {
