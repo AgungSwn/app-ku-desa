@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: keuangan-desa
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        sync: false
+      - key: MIGRASI_KUNCI
+        sync: false

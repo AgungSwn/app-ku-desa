@@ -15,26 +15,42 @@ Username & password lama tetap bisa dipakai (cara enkripsinya sama).
 | `public/migrasi.html` | Halaman untuk pindah data dari file Excel Google Sheet |
 | `scripts/migrasi.js` | Pindah data lewat komputer (alternatif halaman migrasi) |
 
-## Pasang di Railway (sekali saja)
-1. Buat akun di https://railway.com dan pilih paket Hobby (± 5 USD/bulan).
-2. Taruh folder ini di GitHub: buat repository baru (pilih **Private**), klik **uploading an existing file**,
-   lalu seret SEMUA isi folder hasil ekstrak zip (folder `db`, `public`, `scripts`, `src` dan file-file lainnya) → **Commit changes**.
-3. Railway → **New Project** → **Deploy from GitHub repo** → pilih repository tadi.
-4. Di project yang sama: **+ New** → **Database** → **PostgreSQL**.
-5. Klik layanan aplikasi → tab **Variables** → tambah:
-   - `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`
+## Pasang gratis: Render (aplikasi) + Neon (database)
+Database gratis Render terhapus setelah 30 hari, jadi databasenya pakai **Neon** (gratis, tidak kedaluwarsa).
+
+**A. Database di Neon**
+1. Daftar di https://neon.com (bisa pakai akun Google/GitHub).
+2. Buat project baru, pilih region **Singapore** (AWS ap-southeast-1) supaya dekat.
+3. Di halaman project klik **Connect**, salin *connection string* (diawali `postgresql://…` dan ada `sslmode=require`).
+   Simpan baik-baik, ini kunci database Anda.
+
+**B. Kode di GitHub**
+1. Buat repository baru, pilih **Private**, klik **uploading an existing file**.
+2. Seret SEMUA isi folder hasil ekstrak zip (folder `db`, `public`, `scripts`, `src` dan file-file lainnya) → **Commit changes**.
+
+**C. Aplikasi di Render**
+1. Daftar di https://render.com dengan akun GitHub.
+2. **New → Blueprint** → pilih repository tadi (Render membaca file `render.yaml`).
+   (Atau **New → Web Service**: Build `npm ci --omit=dev`, Start `npm start`, Instance **Free**.)
+3. Saat diminta mengisi variabel:
+   - `DATABASE_URL` = connection string dari Neon
    - `MIGRASI_KUNCI` = kata sandi bebas, minimal 8 huruf (hanya untuk pindah data)
-6. Tab **Settings** → **Networking** → **Generate Domain**. Itu alamat aplikasi barunya.
+4. Tunggu sampai status **Live**. Alamat aplikasi: `https://keuangan-desa-xxxx.onrender.com`.
    Tabel database dibuat otomatis saat aplikasi pertama kali jalan.
+
+**Perlu diketahui (paket gratis):**
+- Kalau 15 menit tidak ada yang membuka, aplikasi "tidur". Pembukaan berikutnya menunggu **± 1 menit**, setelah itu normal lagi.
+- Neon gratis: penyimpanan 0,5 GB — cukup untuk bertahun-tahun data transaksi desa.
+- Data aman tersimpan di Neon; aplikasi tidur tidak menghapus data.
 
 ## Pindah data dari Google Sheet
 1. Buka Google Sheet aplikasi Keuangan → **File → Download → Microsoft Excel (.xlsx)**.
 2. (Opsional) Lakukan hal sama untuk spreadsheet **Aplikasi Jamaah**.
-3. Buka `https://<alamat-aplikasi>/migrasi.html`, pilih file, isi kunci, tekan **Mulai**.
+3. Buka `https://<alamat-aplikasi>.onrender.com/migrasi.html`, pilih file, isi kunci, tekan **Mulai**.
 4. Cocokkan "Saldo per pos" di laporan dengan Beranda aplikasi lama.
 5. Isi ulang menu **Akun → Pengaturan** (nama Kyai, KU, kota, daftar KU penyetor) — bagian ini
    dulu tersimpan di Script Properties sehingga tidak ikut file Excel.
-6. Setelah yakin, **hapus variabel `MIGRASI_KUNCI`** di Railway supaya halaman migrasi mati.
+6. Setelah yakin, **hapus variabel `MIGRASI_KUNCI`** di Render (menu Environment) supaya halaman migrasi mati.
 
 Pindah data boleh diulang: setiap kali dijalankan, isi database diganti dengan isi file.
 Saran: uji coba dulu, lalu pada hari pindah hentikan input di aplikasi lama, download ulang, pindah sekali lagi.
